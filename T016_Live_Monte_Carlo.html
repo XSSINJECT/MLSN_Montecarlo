@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T016 — Live Monte Carlo</title>
+<style>
+  :root{
+    --navy:#082C42; --card:#0B3D5C; --teal:#2EC4B6; --blue:#1C7293;
+    --ice:#CADCFC; --muted:#9FB6C4; --red:#D64550; --green:#2FA98C; --white:#fff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--navy);color:var(--white);
+       font-family:Calibri,Candara,Segoe UI,system-ui,sans-serif;padding:22px 26px 40px}
+  h1{font-family:Cambria,Georgia,serif;font-size:26px;margin:0 0 4px}
+  .eyebrow{color:var(--teal);font-size:12px;font-weight:700;letter-spacing:2.4px;margin-bottom:8px}
+  .sub{color:var(--muted);font-size:14px;margin:0 0 20px}
+  .wrap{display:grid;grid-template-columns:340px 1fr;gap:22px;align-items:start}
+  .panel{background:var(--card);border-radius:8px;padding:18px 20px}
+  .panel h2{font-size:11px;letter-spacing:2px;color:var(--teal);margin:0 0 14px;font-weight:700}
+  .ctrl{margin-bottom:15px}
+  .ctrl label{display:flex;justify-content:space-between;font-size:13px;color:var(--ice);margin-bottom:5px}
+  .ctrl label b{color:var(--white);font-family:Cambria,Georgia,serif;font-size:15px}
+  input[type=range]{width:100%;accent-color:var(--teal);height:20px}
+  .hint{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.35}
+  .btnrow{display:flex;flex-wrap:wrap;gap:7px;margin-top:6px}
+  button{background:transparent;border:1px solid var(--blue);color:var(--ice);border-radius:5px;
+         padding:7px 11px;font-size:12px;cursor:pointer;font-family:inherit}
+  button:hover{background:var(--blue);color:#fff}
+  button.primary{border-color:var(--teal);color:var(--teal);font-weight:700}
+  button.primary:hover{background:var(--teal);color:var(--navy)}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+  .stat{background:var(--card);border-radius:8px;padding:14px 16px}
+  .stat .v{font-family:Cambria,Georgia,serif;font-size:29px;font-weight:700;line-height:1.1}
+  .stat .l{font-size:11.5px;color:var(--muted);margin-top:5px;line-height:1.35}
+  canvas{width:100%;display:block;border-radius:6px}
+  table{width:100%;border-collapse:collapse;margin-top:6px;font-size:13px}
+  th{background:var(--blue);padding:8px 11px;text-align:left;font-size:11.5px;letter-spacing:.4px}
+  td{padding:8px 11px;border-bottom:1px solid rgba(255,255,255,.07);color:var(--ice)}
+  td.k{color:#fff;font-weight:600}
+  td.v{font-family:Cambria,Georgia,serif;font-weight:700;color:var(--teal);text-align:right}
+  td.b{text-align:right}
+  .legend{display:flex;gap:20px;font-size:12px;color:var(--muted);margin:10px 0 2px}
+  .sw{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+  .note{font-size:12px;color:var(--muted);line-height:1.5;margin-top:12px;font-style:italic}
+  .warn{color:var(--red);font-weight:700}
+</style>
+</head>
+<body>
+
+<div class="eyebrow">T016 · LIVE MODEL · CHANGE ANY ASSUMPTION AND WATCH THE DISTRIBUTION MOVE</div>
+<h1>Governing Malaysia's Data Centre Boom — Monte Carlo, live</h1>
+<p class="sub">10,000 draws recomputed on every change. Nothing here is pre-rendered: every number you see is being simulated in front of you.</p>
+
+<div class="wrap">
+  <div>
+    <div class="panel">
+      <h2>ASSUMPTIONS</h2>
+
+      <div class="ctrl">
+        <label>Annual approval demand <b><span id="vA">1.20</span> GW/yr</b></label>
+        <input type="range" id="sA" min="0.4" max="2.4" step="0.05" value="1.2">
+        <div class="hint">Mean of Normal(μ, 0.4). Derived from 8.3 GW across 59 ESAs.</div>
+      </div>
+
+      <div class="ctrl">
+        <label>Corridor augmentation rate <b><span id="vG">1.10</span> GW/yr</b></label>
+        <input type="range" id="sG" min="0.3" max="2.2" step="0.05" value="1.10">
+        <div class="hint">How fast SPAN/TNB deliver capacity. This is what opens the FEWR gate.</div>
+      </div>
+
+      <div class="ctrl">
+        <label>Dashboard suspension ceiling <b><span id="vC">80</span>%</b></label>
+        <input type="range" id="sC" min="50" max="100" step="1" value="80">
+        <div class="hint">Set to 100% to switch the corridor gate off entirely.</div>
+      </div>
+
+      <div class="ctrl">
+        <label>Commissioning conversion κ <b><span id="vK">0.667</span></b></label>
+        <input type="range" id="sK" min="0.35" max="0.95" step="0.005" value="0.667">
+        <div class="hint">Solved, not assumed: 3.2 ÷ 4.8, so the status-quo arm reproduces TNB's 7.7 GW.</div>
+      </div>
+
+      <div class="ctrl">
+        <label>Most-likely cohort PUE <b><span id="vP">1.30</span></b></label>
+        <input type="range" id="sP" min="1.20" max="1.50" step="0.01" value="1.30">
+        <div class="hint">Mode of Triangular(1.2, ·, 1.5), drawn at cohort level — not per facility.</div>
+      </div>
+
+      <div class="ctrl">
+        <label>Max WUE improvement <b><span id="vW">25</span>%</b></label>
+        <input type="range" id="sW" min="5" max="50" step="1" value="25">
+        <div class="hint">Uniform(5%, max) off the 1.8 L/kWh industry baseline.</div>
+      </div>
+
+      <div class="ctrl">
+        <label>Water augmentation credited to policy <b><span id="vS">100</span>%</b></label>
+        <input type="range" id="sS" min="0" max="100" step="5" value="100">
+        <div class="hint">Drag to 50% for the conservative water figure we volunteer on slide 13.</div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <h2>JUDGE SCENARIOS</h2>
+      <div class="btnrow">
+        <button class="primary" data-p="base">As submitted</button>
+        <button data-p="slowaug">Slow augmentation</button>
+        <button data-p="hotai">AI demand runs hot</button>
+        <button data-p="nogate">Corridor gate removed</button>
+        <button data-p="pess">Pessimistic on all fronts</button>
+        <button data-p="cons">Conservative water credit</button>
+      </div>
+      <div class="note" id="scenarioNote">Baseline configuration — the parameters exactly as filed in our proposal.</div>
+    </div>
+  </div>
+
+  <div>
+    <div class="stats">
+      <div class="stat"><div class="v" id="kGrid" style="color:var(--teal)">—</div><div class="l">2030 grid demand under the framework (P50)</div></div>
+      <div class="stat"><div class="v" id="kSave" style="color:var(--ice)">—</div><div class="l">reduction vs. status quo median</div></div>
+      <div class="stat"><div class="v" id="kWater" style="color:var(--white)">—</div><div class="l">Johor corridor water demand-to-supply ratio</div></div>
+      <div class="stat"><div class="v" id="kProb" style="color:var(--green)">—</div><div class="l">of simulated futures below the status-quo median</div></div>
+    </div>
+
+    <div class="panel">
+      <h2>DISTRIBUTION OF 2030 GRID DEMAND — 10,000 SIMULATED FUTURES</h2>
+      <canvas id="cv" height="330"></canvas>
+      <div class="legend">
+        <span><span class="sw" style="background:#D64550"></span>Status quo</span>
+        <span><span class="sw" style="background:#2EC4B6"></span>Proposed framework</span>
+        <span><span class="sw" style="background:#CADCFC"></span>P10 / P50 / P90 markers</span>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <h2>OUTCOMES AND DECOMPOSITION</h2>
+      <table>
+        <tr><th>Outcome variable</th><th style="text-align:right">Status quo</th><th style="text-align:right">Proposed (P50)</th><th style="text-align:right">P10 – P90</th></tr>
+        <tbody id="tb"></tbody>
+      </table>
+      <div class="note" id="decomp"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+// ---------- samplers ----------
+let sd = 20260531;
+function rnd(){ sd ^= sd<<13; sd ^= sd>>>17; sd ^= sd<<5; return ((sd>>>0)/4294967296); }
+function norm(m,s){ let u=1-rnd(), v=rnd();
+  return m + s*Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v); }
+function tri(a,c,b){ const u=rnd(), f=(c-a)/(b-a);
+  return u<f ? a+Math.sqrt(u*(b-a)*(c-a)) : b-Math.sqrt((1-u)*(b-a)*(b-c)); }
+function gamma(k){ // Marsaglia-Tsang, k>=1
+  if(k<1) return gamma(k+1)*Math.pow(rnd(),1/k);
+  const d=k-1/3, c=1/Math.sqrt(9*d);
+  for(;;){ let x=norm(0,1), v=1+c*x; if(v<=0) continue; v=v*v*v;
+    const u=rnd(); if(u<1-0.0331*x*x*x*x) return d*v;
+    if(Math.log(u)<0.5*x*x+d*(1-v+Math.log(v))) return d*v; } }
+function beta(mean,s){ const vv=s*s, kk=mean*(1-mean)/vv-1;
+  const a=gamma(mean*kk), b=gamma((1-mean)*kk); return a/(a+b); }
+function pct(arr,p){ const a=arr.slice().sort((x,y)=>x-y);
+  return a[Math.min(a.length-1, Math.floor(p/100*a.length))]; }
+
+// ---------- constants (mirror the Python model) ----------
+const N=10000, YEARS=4, LIVE=4.5, COMMITTED=8.3, C0=10.0, PUE_BASE=1.52, WUE_BASE=1.8;
+const JOHOR=0.62, ZONE_NONDC=450, ZONE_SUP_SQ=500, ZONE_SUP_PF=622;
+const mldPerMW = 1000*8760/1e6/365;   // MW IT x WUE -> MLD
+
+const P={A:1.2, G:1.10, C:0.80, K:0.667, P:1.30, W:0.25, S:1.00};
+
+function simulate(){
+  sd = 20260531;
+  const gsq=new Float64Array(N), gpf=new Float64Array(N),
+        wsq=new Float64Array(N), wpf=new Float64Array(N),
+        pue=new Float64Array(N), gr=new Float64Array(N), re=new Float64Array(N);
+  let sumSqInc=0, sumGateInc=0, sumBothInc=0;
+
+  for(let i=0;i<N;i++){
+    const kap = beta(Math.min(0.94,Math.max(0.36,P.K)), 0.13);
+    const pc  = tri(1.2, Math.min(1.499,Math.max(1.201,P.P)), 1.5);
+    const wImp= 0.05 + rnd()*Math.max(0.001,(P.W-0.05));
+
+    let demand=0, committed=COMMITTED, capacity=C0, granted=0;
+    for(let t=0;t<YEARS;t++){
+      const a = Math.max(0, norm(P.A, 0.4));
+      demand += a;
+      capacity += Math.max(0, norm(P.G, 0.30));
+      const head = Math.max(0, P.C*capacity - committed);
+      const g = Math.min(a, head);
+      granted += g; committed += g;
+    }
+    const ratio = pc/PUE_BASE;
+    gsq[i] = LIVE + demand*kap;
+    gpf[i] = LIVE + granted*kap*ratio;
+    sumSqInc  += demand*kap;
+    sumGateInc+= granted*kap;
+    sumBothInc+= granted*kap*ratio;
+
+    const itSq = (gsq[i]/PUE_BASE)*JOHOR*1000, itPf = (gpf[i]/pc)*JOHOR*1000;
+    const supPf = ZONE_SUP_SQ + (ZONE_SUP_PF-ZONE_SUP_SQ)*P.S;
+    wsq[i] = (norm(ZONE_NONDC,25) + itSq*mldPerMW*WUE_BASE)/norm(ZONE_SUP_SQ,20);
+    wpf[i] = (norm(ZONE_NONDC,25) + itPf*mldPerMW*WUE_BASE*(1-wImp))/norm(supPf,35);
+
+    pue[i]=pc;
+    const b1=beta(0.18,0.110), b2=beta(0.15,0.090), b3=beta(0.12,0.075);
+    gr[i]=1-(1-b1)*(1-b2)*(1-b3);
+    const t1=0.80, t2=0.15, t3=0.05;
+    re[i]=t1*(0.30+rnd()*0.15)+t2*(0.18+rnd()*0.10)+t3*(0.08+rnd()*0.07);
+  }
+  const sqMed=pct(gsq,50);
+  let below=0; for(let i=0;i<N;i++) if(gpf[i]<sqMed) below++;
+  return {gsq,gpf,wsq,wpf,pue,gr,re,sqMed,below:below/N,
+          dSq:sumSqInc/N, dGate:sumGateInc/N, dBoth:sumBothInc/N};
+}
+
+// ---------- rendering ----------
+const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+function hist(a,lo,hi,bins){ const h=new Array(bins).fill(0), w=(hi-lo)/bins;
+  for(const v of a){ const k=Math.floor((v-lo)/w); if(k>=0&&k<bins) h[k]++; } return h; }
+
+function draw(R){
+  const dpr=window.devicePixelRatio||1, W=cv.clientWidth, H=330;
+  cv.width=W*dpr; cv.height=H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,W,H);
+  const lo=3.5, hi=12, bins=70, PADL=44, PADB=34, PADT=16;
+  const hs=hist(R.gsq,lo,hi,bins), hp=hist(R.gpf,lo,hi,bins);
+  const mx=Math.max(...hs,...hp)||1;
+  const bw=(W-PADL-16)/bins, plotH=H-PADB-PADT;
+  const X=v=>PADL+(v-lo)/(hi-lo)*(W-PADL-16);
+
+  ctx.strokeStyle='rgba(255,255,255,.09)'; ctx.lineWidth=1;
+  for(let g=4;g<=12;g+=1){ const x=X(g); ctx.beginPath(); ctx.moveTo(x,PADT); ctx.lineTo(x,H-PADB); ctx.stroke();
+    ctx.fillStyle='#9FB6C4'; ctx.font='11px Calibri,sans-serif'; ctx.textAlign='center';
+    ctx.fillText(g+' GW', x, H-PADB+17); }
+
+  for(let k=0;k<bins;k++){
+    const x=PADL+k*bw;
+    ctx.fillStyle='rgba(214,69,80,.55)';
+    ctx.fillRect(x,H-PADB-hs[k]/mx*plotH,Math.max(1,bw-1),hs[k]/mx*plotH);
+    ctx.fillStyle='rgba(46,196,182,.78)';
+    ctx.fillRect(x,H-PADB-hp[k]/mx*plotH,Math.max(1,bw-1),hp[k]/mx*plotH);
+  }
+  const marks=[[pct(R.gpf,10),'P10'],[pct(R.gpf,50),'P50'],[pct(R.gpf,90),'P90']];
+  ctx.setLineDash([4,4]);
+  for(const [v,lab] of marks){ const x=X(v);
+    ctx.strokeStyle='#CADCFC'; ctx.beginPath(); ctx.moveTo(x,PADT); ctx.lineTo(x,H-PADB); ctx.stroke();
+    ctx.fillStyle='#CADCFC'; ctx.font='11px Calibri,sans-serif'; ctx.textAlign='center';
+    ctx.fillText(lab+' '+v.toFixed(2), x, PADT-3); }
+  ctx.setLineDash([]);
+  const xs=X(R.sqMed);
+  ctx.strokeStyle='#D64550'; ctx.lineWidth=2; ctx.beginPath();
+  ctx.moveTo(xs,PADT); ctx.lineTo(xs,H-PADB); ctx.stroke();
+  ctx.fillStyle='#D64550'; ctx.textAlign='left';
+  ctx.fillText(' status quo P50 '+R.sqMed.toFixed(2), xs+3, H-PADB-8);
+}
+
+function row(k,a,b,c){ return `<tr><td class="k">${k}</td><td class="b">${a}</td><td class="v">${b}</td><td class="b">${c}</td></tr>`; }
+
+function render(){
+  const R=simulate();
+  const g50=pct(R.gpf,50), g10=pct(R.gpf,10), g90=pct(R.gpf,90);
+  const w50=pct(R.wpf,50);
+  document.getElementById('kGrid').textContent=g50.toFixed(2)+' GW';
+  document.getElementById('kSave').textContent='−'+(R.sqMed-g50).toFixed(2)+' GW';
+  const wEl=document.getElementById('kWater');
+  wEl.textContent=w50.toFixed(2); wEl.style.color = w50>=1.0 ? 'var(--red)' : 'var(--green)';
+  document.getElementById('kProb').textContent=(R.below*100).toFixed(0)+'%';
+
+  document.getElementById('tb').innerHTML =
+    row('Grid demand by 2030 (GW)', R.sqMed.toFixed(2), g50.toFixed(2), g10.toFixed(2)+' – '+g90.toFixed(2)) +
+    row('Johor water demand-to-supply', pct(R.wsq,50).toFixed(2), w50.toFixed(2), pct(R.wpf,10).toFixed(2)+' – '+pct(R.wpf,90).toFixed(2)) +
+    row('Community grievance reduction', '—', (pct(R.gr,50)*100).toFixed(0)+'%', (pct(R.gr,10)*100).toFixed(0)+'% – '+(pct(R.gr,90)*100).toFixed(0)+'%') +
+    row('Average facility PUE', PUE_BASE.toFixed(2), pct(R.pue,50).toFixed(2), pct(R.pue,10).toFixed(2)+' – '+pct(R.pue,90).toFixed(2)) +
+    row('Renewable energy share', '12%', (pct(R.re,50)*100).toFixed(0)+'%', (pct(R.re,10)*100).toFixed(0)+'% – '+(pct(R.re,90)*100).toFixed(0)+'%');
+
+  const gate=R.dSq-R.dGate, pueEff=R.dGate-R.dBoth, tot=gate+pueEff;
+  const gp = tot>0.001 ? Math.round(100*gate/tot) : 0;
+  document.getElementById('decomp').innerHTML =
+    `Increment 2026→2030: status quo <b>${R.dSq.toFixed(2)} GW</b> → after corridor gate <b>${R.dGate.toFixed(2)} GW</b> → after PUE improvement <b>${R.dBoth.toFixed(2)} GW</b>. ` +
+    (tot>0.001 ? `Corridor gate accounts for <b>${gp}%</b> of the saving; efficiency for <b>${100-gp}%</b>.`
+               : `<span class="warn">The corridor gate is not binding under these settings — the entire effect is efficiency.</span>`);
+  draw(R);
+}
+
+// ---------- wiring ----------
+const map={sA:['A','vA',v=>v.toFixed(2)], sG:['G','vG',v=>v.toFixed(2)],
+           sC:['C','vC',v=>Math.round(v*100)], sK:['K','vK',v=>v.toFixed(3)],
+           sP:['P','vP',v=>v.toFixed(2)], sW:['W','vW',v=>Math.round(v*100)],
+           sS:['S','vS',v=>Math.round(v*100)]};
+function syncLabels(){ for(const id in map){ const [k,lab,f]=map[id];
+  document.getElementById(id).value = (id==='sC'||id==='sW'||id==='sS') ? P[k]*100 : P[k];
+  document.getElementById(lab).textContent=f(P[k]); } }
+for(const id in map){
+  document.getElementById(id).addEventListener('input',e=>{
+    const [k,lab,f]=map[id];
+    P[k] = (id==='sC'||id==='sW'||id==='sS') ? +e.target.value/100 : +e.target.value;
+    document.getElementById(lab).textContent=f(P[k]);
+    render();
+  });
+}
+const presets={
+  base:{A:1.2,G:1.10,C:.80,K:.667,P:1.30,W:.25,S:1.00,
+    n:"Baseline configuration — the parameters exactly as filed in our proposal."},
+  slowaug:{A:1.2,G:0.60,C:.80,K:.667,P:1.30,W:.25,S:1.00,
+    n:"If SPAN and TNB deliver capacity at only 0.6 GW/yr, the gate binds far harder. Growth slows — but note the framework never rejects investment, it defers it until supply exists."},
+  hotai:{A:2.0,G:1.10,C:.80,K:.667,P:1.30,W:.25,S:1.00,
+    n:"Demand runs 67% above our central case. Watch how little the proposed distribution moves: the gate absorbs the shock. This is the variance-reduction point from slide 12."},
+  nogate:{A:1.2,G:1.10,C:1.00,K:.667,P:1.30,W:.25,S:1.00,
+    n:"Corridor gate switched off — only the efficiency incentives remain. The effect collapses to roughly a fifth of its size. This is the honest demonstration that the gate does the work."},
+  pess:{A:1.6,G:0.75,C:.85,K:.75,P:1.42,W:.12,S:.50,
+    n:"Every assumption moved against us at once: hotter demand, slower augmentation, a looser ceiling, worse cooling, weaker water credit. The framework still shifts the distribution down."},
+  cons:{A:1.2,G:1.10,C:.80,K:.667,P:1.30,W:.25,S:.50,
+    n:"Only half the water augmentation credited to policy — the conservative figure we volunteer on slide 13. The ratio rises to roughly 0.99: still under the 1.0 structural-deficit threshold, but only just."}
+};
+document.querySelectorAll('button[data-p]').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    const p=presets[btn.dataset.p];
+    for(const k of ['A','G','C','K','P','W','S']) P[k]=p[k];
+    document.getElementById('scenarioNote').textContent=p.n;
+    syncLabels(); render();
+  });
+});
+window.addEventListener('resize',render);
+syncLabels(); render();
+</script>
+</body>
+</html>
